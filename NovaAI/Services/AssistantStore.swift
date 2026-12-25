@@ -235,11 +235,14 @@ final class AssistantStore: ObservableObject {
     }
 
     func speakReply(_ text: String, restartVoiceAfter: Bool = false) {
+        let geminiSlot = providerSlots[.gemini]
         voiceManager.speak(
             text,
             language: voiceLanguage,
             rate: ttsRate,
-            pitch: ttsPitch
+            pitch: ttsPitch,
+            geminiApiKey: geminiSlot?.apiKey ?? "",
+            geminiBaseURL: geminiSlot?.baseURL ?? AiProvider.gemini.defaultBaseURL
         ) { [weak self] in
             guard let self = self else { return }
             if restartVoiceAfter && self.isVoiceModePresented && self.continuousVoiceMode && !self.isStreaming {

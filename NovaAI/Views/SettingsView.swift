@@ -152,7 +152,7 @@ struct SettingsView: View {
                         showClearConfirm = true
                     }
                 } footer: {
-                    Text("Nova AI Assistant v1.4.2 (build 1) • iOS")
+                    Text("Nova AI Assistant v1.4.3 (build 2) • iOS • Giọng nữ miền Bắc (Hoài My Neural)")
                         .frame(maxWidth: .infinity)
                         .padding(.top, 8)
                 }

@@ -36,7 +36,7 @@ struct ChatView: View {
                 }
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 1) {
-                        Text("Nova AI v1.4.2").font(.headline)
+                        Text("Nova AI v1.4.3").font(.headline)
                         Text("\(store.selectedProvider.displayName) • \(store.currentConfig.model)")
                             .font(.caption2)
                             .foregroundColor(accent)

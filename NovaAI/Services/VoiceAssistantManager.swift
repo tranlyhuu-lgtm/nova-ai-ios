@@ -352,6 +352,8 @@ final class VoiceAssistantManager: NSObject, ObservableObject {
         language: VoiceLanguage,
         rate: Float,
         pitch: Float,
+        geminiApiKey: String = "",
+        geminiBaseURL: String = "https://generativelanguage.googleapis.com",
         onComplete: (() -> Void)? = nil
     ) {
         stopSpeaking()
@@ -362,8 +364,9 @@ final class VoiceAssistantManager: NSObject, ObservableObject {
         }
 
         isSpeaking = true
-        let chunks = splitIntoSpeechChunks(cleaned, maxLength: 170)
+        let chunks = splitIntoSpeechChunks(cleaned, maxLength: 420)
         let preferredLangCode = detectLanguageCode(text: cleaned, fallback: language)
+        let isVietnamese = (preferredLangCode == "vi")
         let clampedRate = max(0.65, min(1.75, rate))
 
         ttsTask = Task { [weak self] in
@@ -385,12 +388,68 @@ final class VoiceAssistantManager: NSObject, ObservableObject {
 
             for chunk in chunks {
                 if Task.isCancelled { return }
-                let playedOnline = await self.playOnlineTtsChunk(chunk, langCode: preferredLangCode, rate: clampedRate)
+                // Ưu tiên 1: Google Gemini Native Neural TTS — Giọng nữ miền Bắc Việt Nam (Hà Nội) siêu tự nhiên
+                if !geminiApiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    if let geminiWav = await GeminiNeuralTtsClient.shared.synthesizeWav(
+                        apiKey: geminiApiKey,
+                        baseURL: geminiBaseURL,
+                        text: chunk,
+                        isVietnamese: isVietnamese
+                    ) {
+                        if Task.isCancelled { return }
+                        let playedGemini = await self.playMp3Data(geminiWav, rate: clampedRate)
+                        if playedGemini { continue }
+                    }
+                }
                 if Task.isCancelled { return }
-                if !playedOnline {
-                    await self.playOfflineFallbackChunk(chunk, langCode: preferredLangCode, rate: clampedRate, pitch: pitch)
+
+                // Ưu tiên 2: Microsoft Edge Neural TTS — vi-VN-HoaiMyNeural (Giọng nữ miền Bắc chuẩn Hà Nội, miễn phí)
+                if let neuralData = await EdgeNeuralTtsClient.shared.synthesize(
+                    text: chunk,
+                    isVietnamese: isVietnamese,
+                    rate: clampedRate,
+                    pitch: pitch
+                ) {
+                    if Task.isCancelled { return }
+                    let playedNeural = await self.playMp3Data(neuralData, rate: 1.0)
+                    if playedNeural { continue }
+                }
+                if Task.isCancelled { return }
+
+                // Dự phòng 2: Google Translate TTS (giọng nữ miền Bắc)
+                let subChunks = self.splitIntoSpeechChunks(chunk, maxLength: 170)
+                for sub in subChunks {
+                    if Task.isCancelled { return }
+                    let playedOnline = await self.playOnlineTtsChunk(sub, langCode: preferredLangCode, rate: clampedRate)
+                    if Task.isCancelled { return }
+                    if !playedOnline {
+                        await self.playOfflineFallbackChunk(sub, langCode: preferredLangCode, rate: clampedRate, pitch: pitch)
+                    }
                 }
             }
+        }
+    }
+
+    private func playMp3Data(_ data: Data, rate: Float) async -> Bool {
+        do {
+            let player = try AVAudioPlayer(data: data)
+            player.delegate = self
+            player.enableRate = true
+            player.rate = rate
+            player.prepareToPlay()
+            self.activeAudioPlayer = player
+
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                self.audioPlayerContinuation = continuation
+                if !player.play() {
+                    self.audioPlayerContinuation = nil
+                    continuation.resume()
+                }
+            }
+            self.activeAudioPlayer = nil
+            return true
+        } catch {
+            return false
         }
     }
 
